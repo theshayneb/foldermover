@@ -1,0 +1,45 @@
+name: Build FolderMover
+
+# Builds FolderMover.exe and runs the tests on every push and pull request.
+# On main, a new <Version> in src/FolderMover.csproj is published as a GitHub Release (the app updates itself from it).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Tests
+        run: dotnet run --project tests/EngineTests.csproj -c Release
+
+      - name: Build the exe
+        run: dotnet publish src/FolderMover.csproj -c Release -p:TreatWarningsAsErrors=true -o out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FolderMover
+          path: out/FolderMover.exe
+
+      - name: Release (main only, when the version is new)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ([xml](Get-Content src/FolderMover.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $tag = "v$version"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag is already released"; exit 0 }
+          gh release create $tag out/FolderMover.exe --title "FolderMover $version" --notes "Already running 1.1.0 or later? It updates itself."
+          exit $LASTEXITCODE

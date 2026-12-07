@@ -9,7 +9,15 @@ static class Program
     static void Main(string[] args)
     {
         // Only one copy runs; launching it again just brings the window back.
+        Updater.CleanUp();
+        bool updated = args.Contains("--updated");
         using var mutex = new Mutex(true, MutexName, out bool isFirstInstance);
+        if (!isFirstInstance && updated)
+        {
+            // Started by an update: the old copy is closing; wait for it.
+            try { isFirstInstance = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+            catch (AbandonedMutexException) { isFirstInstance = true; }
+        }
         if (!isFirstInstance)
         {
             try
@@ -29,7 +37,7 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
-        bool startHidden = args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+        bool startHidden = updated || args.Any(a => a.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
         var form = new MainForm(showEvent);
         if (!startHidden || form.IsFirstRun)
             form.Show();

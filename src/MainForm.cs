@@ -11,6 +11,9 @@ sealed class MainForm : Form
     readonly MoverEngine _engine = new(AppSettings.LogPath);
     readonly NotifyIcon _tray;
     readonly ToolStripMenuItem _trayPause;
+    readonly ToolStripMenuItem _trayUpdate;
+    Updater.Release? _update;
+    const string UpdateTitle = "FolderMover update";
     readonly ListView _rules;
     readonly ListView _activity;
     readonly Button _edit, _remove, _pause;
@@ -129,10 +132,18 @@ sealed class MainForm : Form
         trayMenu.Items.Add(open);
         trayMenu.Items.Add("Move files now", null, (_, _) => Task.Run(_engine.SweepAll));
         trayMenu.Items.Add(_trayPause);
+        _trayUpdate = new ToolStripMenuItem("Check for updates", null, async (_, _) => await UpdateFromMenuAsync());
+        trayMenu.Items.Add(_trayUpdate);
         trayMenu.Items.Add(new ToolStripSeparator());
         trayMenu.Items.Add("Exit", null, (_, _) => ExitApp());
         _tray = new NotifyIcon { Icon = Icon, Text = "FolderMover", ContextMenuStrip = trayMenu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowMain(); };
+
+        // In-app updates: a little after start, and once a day after that.
+        _tray.BalloonTipClicked += async (_, _) => { if (_update != null && _tray.BalloonTipTitle == UpdateTitle) await InstallUpdateAsync(_update); };
+        var updateTimer = new System.Windows.Forms.Timer { Interval = 15_000 };
+        updateTimer.Tick += async (_, _) => { updateTimer.Interval = 24 * 60 * 60 * 1000; await CheckForUpdateAsync(quiet: true); };
+        updateTimer.Start();
 
         // ---- Wiring ----
         _engine.Logged += entry => OnUiThread(() => AddActivity(entry));
@@ -450,6 +461,49 @@ sealed class MainForm : Form
             WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
+    }
+
+    /// <summary>Looks for a newer release; tells you with a note by the clock (click it to update).</summary>
+    async Task CheckForUpdateAsync(bool quiet)
+    {
+        try { _update = await Updater.CheckAsync(); }
+        catch (Exception)
+        {
+            if (!quiet) MessageBox.Show("Couldn't reach GitHub to check for updates.", "FolderMover");
+            return;
+        }
+        if (_update != null)
+        {
+            _trayUpdate.Text = $"Update to {_update.Version.ToString(3)}";
+            _tray.ShowBalloonTip(10_000, UpdateTitle, $"Version {_update.Version.ToString(3)} is ready. Click here to update.", ToolTipIcon.Info);
+        }
+        else if (!quiet)
+        {
+            MessageBox.Show($"FolderMover {Updater.Current.ToString(3)} is the newest version.", "FolderMover");
+        }
+    }
+
+    async Task UpdateFromMenuAsync()
+    {
+        if (_update == null) await CheckForUpdateAsync(quiet: false);
+        else await InstallUpdateAsync(_update);
+    }
+
+    async Task InstallUpdateAsync(Updater.Release release)
+    {
+        _trayUpdate.Text = "Updating…";
+        _trayUpdate.Enabled = false;
+        try
+        {
+            await Updater.InstallAsync(release);
+            ExitApp(); // the new copy is starting
+        }
+        catch (Exception ex)
+        {
+            _trayUpdate.Text = $"Update to {release.Version.ToString(3)}";
+            _trayUpdate.Enabled = true;
+            MessageBox.Show($"The update didn't work: {ex.Message}", "FolderMover");
+        }
     }
 
     void ExitApp()
