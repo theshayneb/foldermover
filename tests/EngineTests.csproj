@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../src/MoverEngine.cs" />
     <Compile Include="../src/Settings.cs" />
+    <Compile Include="../src/SettingsTransfer.cs" />
   </ItemGroup>
 </Project>

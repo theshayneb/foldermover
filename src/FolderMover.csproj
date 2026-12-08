@@ -10,7 +10,7 @@
     <AssemblyName>FolderMover</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>FolderMover</Product>
     <Description>Watches folders and moves files by extension</Description>
     <Copyright>Free to use</Copyright>

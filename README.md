@@ -17,6 +17,16 @@ code-signed: choose **More info → Run anyway**.
   move files now, pause watching, check for updates or exit.
 - **Start with Windows** starts it in the tray when you sign in.
 
+## Use the same settings on another PC
+
+Click **Export / Import ▾ → Export settings to a file…** and save the file (a USB stick, OneDrive, email…).
+On the other PC, choose **Export / Import ▾ → Import settings from a file…** and pick it. You can replace that
+PC's rules and options, or just add the rules it doesn't have yet.
+
+Folders inside your user folder (Downloads, Documents, …) follow you even if your Windows user name differs
+between the PCs. If a watched folder doesn't exist on the new PC (another drive, say), the import tells you which
+rules to edit. Your previous settings are kept in `%APPDATA%\FolderMover\settings.before-import.json`.
+
 ## Updates
 
 From version 1.1.0 on, FolderMover updates itself. A little after it starts (and once a day), it checks GitHub

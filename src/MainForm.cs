@@ -71,6 +71,13 @@ sealed class MainForm : Form
         ruleButtons.Controls.Add(new Label { Width = 24 });
         ruleButtons.Controls.Add(RuleForm.MakeButton("Move files now", (_, _) => Task.Run(_engine.SweepAll)));
         ruleButtons.Controls.Add(_pause);
+        ruleButtons.Controls.Add(new Label { Width = 24 });
+        var transferMenu = new ContextMenuStrip();
+        transferMenu.Items.Add("Export settings to a file…", null, (_, _) => ExportSettings());
+        transferMenu.Items.Add("Import settings from a file…", null, (_, _) => ImportSettings());
+        var transfer = RuleForm.MakeButton("Export / Import ▾", null);
+        transfer.Click += (_, _) => transferMenu.Show(transfer, new Point(0, transfer.Height));
+        ruleButtons.Controls.Add(transfer);
 
         var rulesGroup = MakeGroup("Rules", _rules, ruleButtons);
 
@@ -334,6 +341,123 @@ sealed class MainForm : Form
         _tray.Text = "FolderMover: " + (status.Length > 50 ? status[..50] : status);
         _pause.Text = _settings.Paused ? "Resume" : "Pause";
         _trayPause.Text = _settings.Paused ? "Resume watching" : "Pause watching";
+    }
+
+    // ---------- Export / import ----------
+
+    static string UserProfile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    void ExportSettings()
+    {
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Export FolderMover settings",
+            Filter = "FolderMover settings (*.json)|*.json",
+            FileName = "FolderMover settings.json",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        bool? startWithWindows = null;
+        try { startWithWindows = StartupRegistration.IsEnabled; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        try
+        {
+            File.WriteAllText(dialog.FileName, SettingsExport.From(_settings, startWithWindows, UserProfile).ToJson());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "Couldn't save the file:\n" + ex.Message, "Export settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        int count = _settings.Rules.Count;
+        MessageBox.Show(this,
+            $"Saved {count} rule{(count == 1 ? "" : "s")} and your options to:\n{dialog.FileName}\n\n" +
+            "On the other PC, open FolderMover and choose Export / Import ▾ → Import settings from a file.",
+            "Export settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    void ImportSettings()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Import FolderMover settings",
+            Filter = "FolderMover settings (*.json)|*.json|All files (*.*)|*.*",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        SettingsExport import;
+        try
+        {
+            import = SettingsExport.Parse(File.ReadAllText(dialog.FileName));
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, "Couldn't import that file:\n" + ex.Message, "Import settings", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        int count = import.Rules.Count;
+        string rules = $"{count} rule{(count == 1 ? "" : "s")}";
+        bool replace = true;
+        if (_settings.Rules.Count > 0)
+        {
+            var replaceButton = new TaskDialogCommandLinkButton("Replace my rules and options",
+                $"Your current {_settings.Rules.Count} rule{(_settings.Rules.Count == 1 ? "" : "s")} are swapped for the {rules} in the file, and the options are copied too.");
+            var addButton = new TaskDialogCommandLinkButton("Add to my rules",
+                "Keeps your rules and options and adds the ones from the file that you don't already have.");
+            var page = new TaskDialogPage
+            {
+                Caption = "Import settings",
+                Heading = $"Import {rules} from \"{Path.GetFileName(dialog.FileName)}\"?",
+                Buttons = { replaceButton, addButton, TaskDialogButton.Cancel },
+                DefaultButton = addButton,
+                Icon = TaskDialogIcon.Information,
+            };
+            var answer = TaskDialog.ShowDialog(this, page);
+            if (answer != replaceButton && answer != addButton)
+                return;
+            replace = answer == replaceButton;
+        }
+
+        // Keep the current settings next to the new ones, in case the import wasn't what you wanted.
+        string backup = Path.Combine(AppSettings.DataFolder, "settings.before-import.json");
+        try
+        {
+            if (File.Exists(AppSettings.SettingsPath))
+                File.Copy(AppSettings.SettingsPath, backup, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            backup = "";
+        }
+
+        var result = import.ApplyTo(_settings, UserProfile, replace);
+        SaveAndApply();
+        RefreshRules();
+        _populating = true;
+        _minimizeToTray.Checked = _settings.MinimizeToTray;
+        _notify.Checked = _settings.ShowNotifications;
+        _interval.Value = Math.Clamp(_settings.SweepIntervalSeconds, 2, 3600);
+        _populating = false;
+        if (replace && import.StartWithWindows is bool start && start != _startWithWindows.Checked)
+            _startWithWindows.Checked = start; // its handler updates Windows' startup list
+
+        string summary = result.Added == 0 ? "No new rules were added." : $"Imported {result.Added} rule{(result.Added == 1 ? "" : "s")}.";
+        if (result.SkippedDuplicates > 0)
+            summary += $" {result.SkippedDuplicates} you already had {(result.SkippedDuplicates == 1 ? "was" : "were")} skipped.";
+        if (replace)
+            summary += " Options were copied too.";
+        if (result.MissingWatchFolders.Count > 0)
+            summary += "\n\nThese watched folders don't exist on this PC, so those rules won't do anything until you edit them:\n  "
+                + string.Join("\n  ", result.MissingWatchFolders);
+        if (backup.Length > 0)
+            summary += "\n\nYour previous settings were saved to:\n" + backup;
+        MessageBox.Show(this, summary, "Import settings", MessageBoxButtons.OK,
+            result.MissingWatchFolders.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
     }
 
     void OnStartWithWindowsChanged()

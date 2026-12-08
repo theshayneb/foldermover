@@ -80,6 +80,43 @@ string json = System.Text.Json.JsonSerializer.Serialize(s, new System.Text.Json.
 Check(json.Contains("\"Overwrite\"") && !json.Contains("DisplayName"), "settings JSON readable");
 
 Check(File.ReadAllText(Path.Combine(root, "activity.log")).Contains("Moved"), "activity.log written");
+
+// Export / import between PCs
+string annProfile = Path.Combine(root, "Users", "Ann"), bobProfile = Path.Combine(root, "Users", "Bob");
+Directory.CreateDirectory(Path.Combine(bobProfile, "Downloads"));
+var annSettings = new AppSettings
+{
+    SweepIntervalSeconds = 30, ShowNotifications = false,
+    Rules =
+    {
+        new Rule { Name = "PDFs", WatchFolder = Path.Combine(annProfile, "Downloads"), Destination = Path.Combine(annProfile, "Documents", "PDFs"), Extensions = new() { "pdf" } },
+        new Rule { WatchFolder = Path.Combine(root, "Elsewhere"), Destination = Path.Combine(root, "Sorted"), Extensions = new() { "jpg", "png" }, IncludeSubfolders = true },
+    },
+};
+string exported = SettingsExport.From(annSettings, true, annProfile).ToJson();
+Check(exported.Contains("%USERPROFILE%") && !exported.Contains(annProfile), "export stores user-folder paths as %USERPROFILE%");
+Check(SettingsExport.ToPortable(annProfile + "Smith", annProfile) == annProfile + "Smith", "a folder that only starts with the user name is left alone");
+
+var parsed = SettingsExport.Parse(exported);
+var bobSettings = new AppSettings();
+var replaced = parsed.ApplyTo(bobSettings, bobProfile, replace: true);
+Check(bobSettings.Rules.Count == 2 && bobSettings.Rules[0].WatchFolder == Path.Combine(bobProfile, "Downloads")
+      && bobSettings.Rules[0].Destination == Path.Combine(bobProfile, "Documents", "PDFs")
+      && bobSettings.Rules[1].WatchFolder == Path.Combine(root, "Elsewhere") && bobSettings.Rules[1].IncludeSubfolders,
+      "import maps paths onto the other PC's user folder");
+Check(bobSettings.SweepIntervalSeconds == 30 && !bobSettings.ShowNotifications && parsed.StartWithWindows == true, "replace copies the options");
+Check(replaced.MissingWatchFolders.SequenceEqual(new[] { Path.Combine(root, "Elsewhere") }), "import lists watched folders missing on this PC");
+
+var merged = new AppSettings { SweepIntervalSeconds = 5, Rules = { new Rule { WatchFolder = Path.Combine(bobProfile, "Downloads"), Destination = Path.Combine(bobProfile, "Documents", "PDFs"), Extensions = new() { "PDF" } } } };
+var added = parsed.ApplyTo(merged, bobProfile, replace: false);
+Check(merged.Rules.Count == 2 && added.Added == 1 && added.SkippedDuplicates == 1 && merged.SweepIntervalSeconds == 5, "add skips rules you already have and keeps your options");
+
+Check(SettingsExport.Parse(System.Text.Json.JsonSerializer.Serialize(annSettings, AppSettings.JsonOptions)).Rules.Count == 2, "a copied settings.json can be imported too");
+bool Rejects(string json) { try { SettingsExport.Parse(json); return false; } catch (FormatException) { return true; } }
+Check(Rejects("not json") && Rejects("{}") && Rejects("[1]") && Rejects("{\"App\":\"Other\",\"Rules\":[]}") && Rejects("{\"Format\":99,\"Rules\":[]}"), "wrong or newer files are refused with a message");
+Check(SettingsExport.Parse("{\"Rules\":[{\"WatchFolder\":\"C:\\\\a\",\"Destination\":\"\",\"Extensions\":[\"pdf\"]},{\"WatchFolder\":\"C:\\\\a\",\"Destination\":\"C:\\\\b\",\"Extensions\":[\".PDF\",\"\"]},null]}").Rules
+      is [{ Extensions: ["pdf"] }], "broken rules in the file are dropped, extensions cleaned up");
+
 Directory.Delete(root, true);
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures;

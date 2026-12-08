@@ -65,7 +65,7 @@ public sealed class AppSettings
     public static string SettingsPath => Path.Combine(DataFolder, "settings.json");
     public static string LogPath => Path.Combine(DataFolder, "activity.log");
 
-    static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
