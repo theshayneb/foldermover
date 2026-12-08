@@ -6,8 +6,12 @@ static class Program
     const string ShowEventName = @"Local\FolderMover-6f1c2b8e-show";
 
     [STAThread]
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
+        // An update into a folder that needs admin rights: this is the new .exe, swapping itself in. No window.
+        if (args.Length > 0 && args[0] == Updater.InstallArg)
+            return Updater.RunInstallHelper(args);
+
         // Only one copy runs; launching it again just brings the window back.
         Updater.CleanUp();
         bool updated = args.Contains("--updated");
@@ -28,7 +32,7 @@ static class Program
             catch (WaitHandleCannotBeOpenedException)
             {
             }
-            return;
+            return 0;
         }
 
         using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
@@ -44,5 +48,6 @@ static class Program
 
         Application.Run();
         GC.KeepAlive(mutex);
+        return 0;
     }
 }

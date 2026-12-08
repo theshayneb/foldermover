@@ -32,6 +32,8 @@ rules to edit. Your previous settings are kept in `%APPDATA%\FolderMover\setting
 From version 1.1.0 on, FolderMover updates itself. A little after it starts (and once a day), it checks GitHub
 for a newer release; if there is one, a note pops up by the clock. Click the note, or **Update to …** in the tray
 menu, and it swaps in the new version and restarts in the tray. **Check for updates** checks right away.
+If FolderMover is in a folder that needs administrator rights, such as Program Files, Windows asks for
+permission once per update.
 
 ## Build
 

@@ -117,6 +117,21 @@ Check(Rejects("not json") && Rejects("{}") && Rejects("[1]") && Rejects("{\"App\
 Check(SettingsExport.Parse("{\"Rules\":[{\"WatchFolder\":\"C:\\\\a\",\"Destination\":\"\",\"Extensions\":[\"pdf\"]},{\"WatchFolder\":\"C:\\\\a\",\"Destination\":\"C:\\\\b\",\"Extensions\":[\".PDF\",\"\"]},null]}").Rules
       is [{ Extensions: ["pdf"] }], "broken rules in the file are dropped, extensions cleaned up");
 
+// Updater: swapping in the new .exe
+string app = Path.Combine(root, "app"), target = Path.Combine(app, "FolderMover.exe"), fresh = Path.Combine(root, "new.exe");
+Touch(target, "v1"); Touch(fresh, "v2"); Touch(target + ".old", "older");
+Updater.Swap(fresh, target);
+Check(File.ReadAllText(target) == "v2" && File.ReadAllText(target + ".old") == "v1" && File.Exists(fresh), "update swaps in the new exe and keeps the old one as .old");
+bool threw = false;
+try { Updater.Swap(Path.Combine(root, "missing.exe"), target); } catch (IOException) { threw = true; }
+Check(threw && File.ReadAllText(target) == "v2", "a failed update puts the running exe back");
+string errorFile = Path.Combine(root, "update.error");
+Check(Updater.RunInstallHelper(new[] { Updater.InstallArg, "relative.exe", errorFile }) == 1 && File.ReadAllText(errorFile).Length > 0,
+      "admin helper refuses a bad target and reports why");
+Check(Updater.Parse("{\"tag_name\":\"v1.2.1\",\"assets\":[{\"browser_download_url\":\"https://x/v1.2.1/FolderMover.exe\"}]}", "FolderMover.exe", new Version(1, 2, 0))?.Version == new Version(1, 2, 1, 0)
+      && Updater.Parse("{\"tag_name\":\"v1.2.0\",\"assets\":[{\"browser_download_url\":\"https://x/FolderMover.exe\"}]}", "FolderMover.exe", new Version(1, 2, 0)) is null,
+      "update check offers only newer releases");
+
 Directory.Delete(root, true);
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures;
